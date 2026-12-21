@@ -106,6 +106,7 @@ aside{display:grid;gap:18px}
 [data-theme=dark] .letter{color:var(--body)}
 .option.selected{color:var(--accent);background:var(--soft);border-color:var(--accent);box-shadow:inset 0 0 0 .5px var(--accent)}
 .option.selected .letter{background:#3565ed;color:white}
+.selection-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-inline:4px}
 .option.good{background:var(--mint);border-color:var(--greenline);color:var(--go)}
 .option.good .letter{background:#13aa83;color:white}
 .option.bad{background:var(--rose);border-color:var(--redline);color:var(--stop)}
@@ -649,3 +650,25 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
 }
 @media(pointer:coarse){.text-btn,.counter{min-height:36px}.num{min-height:35px}.head-actions button{height:42px}}
 
+
+
+/* Source excerpts and tap-to-submit practice flow */
+.source-text{margin-top:18px;padding:15px 16px 14px;border:1px solid var(--line);border-radius:12px;background:var(--pale);color:var(--body)}
+.source-text>strong{display:block;color:var(--ink);font-size:14px;margin-bottom:9px}
+.source-text blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-size:calc(15px * var(--zoom))}
+.source-text small{display:block;margin-top:10px;line-height:1.55;font-size:12px;color:var(--hint)}
+@media(max-width:780px) and (min-height:540px){
+ .qfoot.awaiting{position:sticky;bottom:calc(60px + env(safe-area-inset-bottom));z-index:2;padding:11px 0 12px;margin-bottom:-12px;background:var(--paper);box-shadow:0 -8px 18px -16px #18274180}
+ .focused .qfoot.awaiting{bottom:0}
+ .option,.source-text{scroll-margin-bottom:calc(144px + env(safe-area-inset-bottom))}
+}
+@media(max-width:570px){
+ .source-text{margin-top:14px;padding:13px 12px}
+ .source-text blockquote{line-height:1.8}
+ .qfoot .previous,.qfoot .forward,.qfoot .skip{min-height:44px}
+ .qfoot .forward{flex:1;max-width:180px}
+ .qcontrols button{width:36px}
+ .option span:nth-child(2),.sources button,.option{min-width:0}
+ .sources button{max-width:100%;text-align:left}
+}
+@media(max-width:385px){.source-text{padding-inline:10px}.qfoot.awaiting{gap:7px}}

@@ -12,21 +12,53 @@ const day=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth
 const today=()=>day(Date.now());
 const dateText=m=>new Date(m).toLocaleDateString('zh-CN',{month:'short',day:'numeric'});
 const label=k=>chapters[k].join(' ');
-const type=q=>q.a.length>1?'多选题':'单选题';
+const type=q=>q.tf?'判断题':q.a.length>1?'多选题':'单选题';
 const allPoints=new Set(questions.map(q=>q.p)).size;
 const shuffle=a=>{const b=a.slice();for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b};
-const noteKey='yi-xiao-ti.course.1';
-const prefDefaults={dark:false,auto:true,goal:20,font:0};
-function blank(){return {version:1,pref:{...prefDefaults},history:[],fav:{},notes:{},rounds:{},active:keys[0]}}
+const noteKey='yi-xiao-ti.course.2',legacyKey='yi-xiao-ti.course.1';
+const prefDefaults={dark:false,goal:20,font:0};
+function blank(){return {version:2,pref:{...prefDefaults},history:[],fav:{},notes:{},rounds:{},active:keys[0]}}
 function round(list,title='',order='order'){
  return {base:[...list],list:order==='shuffle'?shuffle(list):[...list],title,order,at:0,results:{},drafts:{}}
 }
+function migrateV1(o){
+ if(!o||o.version!==1||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效旧存档');
+ const u=blank(),validMs=t=>Number.isSafeInteger(t)&&t>0&&t<1e14;
+ const choices=(id,a)=>known(id)&&typeof a==='string'&&/^[A-E]{1,5}$/.test(a)&&a===[...new Set(a)].sort().join('')&&[...a].every(c=>c.charCodeAt(0)-65<Q[id].o.length)&&(Q[id].a.length>1||a.length===1);
+ u.pref={goal:Number.isInteger(o.pref.goal)&&o.pref.goal>=1&&o.pref.goal<=500?o.pref.goal:20,dark:!!o.pref.dark,font:[0,1,2].includes(o.pref.font)?o.pref.font:0};
+ u.history=o.history.filter(row=>Array.isArray(row)&&choices(row[0],row[1])&&validMs(row[2])).map(row=>row.slice(0,3));
+ for(const [id,t] of Object.entries(o.fav||{}))if(known(id)&&validMs(t))u.fav[id]=t;
+ for(const [id,n] of Object.entries(o.notes||{}))if(known(id)&&typeof n==='string'&&n.length<=3000)u.notes[id]=n;
+ for(const [k,r] of Object.entries(o.rounds||{})){
+  if(!r||!Array.isArray(r.list)||!['order','shuffle'].includes(r.order))continue;
+  let base,list;
+  const retained=[...new Set(r.list.filter(known))];
+  if(keys.includes(k)){
+   base=bank[k].slice();
+   const previous=retained.filter(id=>Q[id].k===k);
+   list=r.order==='order'?base.slice():[...previous,...shuffle(base.filter(id=>!previous.includes(id)))];
+  }else if(['mix','review'].includes(k)){
+   list=retained;
+   base=[...new Set([...(Array.isArray(r.base)?r.base:[]).filter(id=>list.includes(id)),...list])];
+  }
+  if(!list?.length||!base?.length)continue;
+  const rr=round(base,typeof r.title==='string'?r.title.slice(0,100):'');
+  rr.order=r.order;rr.list=list;
+  for(const tag of ['results','drafts'])for(const [id,a] of Object.entries(r[tag]||{}))if(list.includes(id)&&choices(id,a))rr[tag][id]=a;
+  const previousId=r.list[r.at];
+  rr.at=list.includes(previousId)?list.indexOf(previousId):Math.max(0,list.findIndex(id=>!rr.results[id]));
+  u.rounds[k]=rr
+ }
+ u.active=keys.includes(o.active)||['mix','review'].includes(o.active)&&has(u.rounds,o.active)?o.active:keys[0];
+ return u
+}
 function validateState(o){
- if(!o||o.version!==1||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效备份');
+ if(o?.version===1)return migrateV1(o);
+ if(!o||o.version!==2||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效备份');
  const u=blank(),validMs=t=>Number.isSafeInteger(t)&&t>0&&t<1e14;
  const choices=(id,a)=>known(id)&&typeof a==='string'&&/^[A-E]{1,5}$/.test(a)&&a===[...new Set(a)].sort().join('')&&[...a].every(c=>c.charCodeAt(0)-65<Q[id].o.length)&&(Q[id].a.length>1||a.length===1);
  if(!Number.isInteger(o.pref.goal)||o.pref.goal<1||o.pref.goal>500) throw Error();
- u.pref={goal:o.pref.goal,dark:!!o.pref.dark,auto:o.pref.auto!==false,font:[0,1,2].includes(o.pref.font)?o.pref.font:0};
+ u.pref={goal:o.pref.goal,dark:!!o.pref.dark,font:[0,1,2].includes(o.pref.font)?o.pref.font:0};
  for(const row of o.history){
   if(!Array.isArray(row)||!choices(row[0],row[1])||!validMs(row[2]))throw Error();
   u.history.push(row.slice(0,3))
@@ -50,11 +82,11 @@ function validateState(o){
  return u
 }
 let db=blank(),saveProblem=false,protectedLoad=false;
-try{let raw=localStorage.getItem(noteKey); if(raw)db=validateState(JSON.parse(raw))}
+try{let raw=localStorage.getItem(noteKey);if(raw)db=validateState(JSON.parse(raw));else {const old=localStorage.getItem(legacyKey);if(old){db=migrateV1(JSON.parse(old));localStorage.setItem(noteKey,JSON.stringify(db))}}}
 catch{saveProblem=true;protectedLoad=true}
 let page='practice',focusMode=false,study=false,toastTimer=0,modal='',dialog=$('dialog'),sview='',viewSub='',lookup='',pending=null,compose=null,prevFocus=null;
 let progress={},daily={},latestDay=today(),listFilter='',listText='',listOrder='time',listTab='',lastBackup=null;
-const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.t,q.p,subjects[q.k[0]],label(q.k),...q.o,q.r].join(' ').toLowerCase().replace(/\s/g,'')]));
+const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.t,q.p,subjects[q.k[0]],label(q.k),...q.o,q.source,q.quote].join(' ').toLowerCase().replace(/\s/g,'')]));
 function rebuild(){
  progress={};daily={};latestDay=today();
  for(const [id,a,t] of db.history){
@@ -142,11 +174,12 @@ function solution(q,a){
  ${!study?`<span>你的答案 <b>${a}</b></span>`:''}<span>${study?'':'正确答案 '}<b class="answer-key">${q.a}</b></span>
  </div>
  <div class="why"><div class="explain-title">${ic('bulb',19)}答案解析</div>
- <p>${h(q.e)}</p><div class="sources"><button data-act="point" data-v="${h(q.p)}" title="查看同考点题目">${ic('layers',14)}${h(q.p)}</button><span>${h(q.r?q.r+' · ':'')}原题 ${h(q.id.split('-')[1])}${q.k[0]==='D'?' · 讲义配套，版次未核实':''}</span></div></div></section>`
+ <p>${h(q.e)}</p><div class="sources"><button data-act="point" data-v="${h(q.p)}" title="查看同考点题目">${ic('layers',14)}${h(q.p)}</button><span>${h(q.r?q.r+' · ':'')}题目 ${h(q.id.split('-')[1])}</span></div></div>
+ <div class="source-text"><strong>对应资料原文</strong><blockquote>${h(q.quote)}</blockquote><small>${h(q.source)}</small></div></section>`
 }
 function questionCard(){
  const r=current(),id=activeId(),q=Q[id],a=r.results[id],multi=q.a.length>1;
- const locked=study||!!a,chosen=study?'':a||r.drafts[id]||'',manual=!locked&&(multi||!db.pref.auto),last=r.at===r.list.length-1;
+ const locked=study||!!a,chosen=study?'':a||r.drafts[id]||'',manual=!locked,last=r.at===r.list.length-1;
  const star=!!db.fav[id];
  const controls=`<div class="qcontrols">
  ${btn('note',`<span>${db.notes[id]?'已记笔记':'笔记'}</span>`,'note','text-btn '+(db.notes[id]?'has-note':''),id,'aria-label="笔记" title="笔记 (N)"')}
@@ -155,7 +188,7 @@ function questionCard(){
  const options=q.o.map((t,i)=>{
   const l=letter(i),is=chosen.includes(l),ok=q.a.includes(l),cl=locked?(ok?'good':is?'bad':''):is?'selected':'';
   return `<button class="option ${cl}" data-act="pick" data-v="${l}" aria-pressed="${is}" ${locked?'disabled':''}>
-  <span class="letter">${l}</span><span>${h(t)}</span>${multi&&locked&&!study&&ok&&!is?'<span class="missed">漏选</span>':cl?ic(cl==='bad'?'close':'check',20):''}</button>`
+  <span class="letter">${l}</span><span>${h(t)}</span>${multi&&locked&&!study&&ok&&!is?'<span class="missed">漏选</span>':cl==='selected'?'<span class="selection-dot" aria-hidden="true"></span>':cl?ic(cl==='bad'?'close':'check',20):''}</button>`
  }).join('');
  const complete=answered(r)===r.list.length;
  const forward=!last?'下一题':study?'回到首题':complete?'查看报告':'检查未答';
@@ -168,12 +201,12 @@ function questionCard(){
  <div class="options" role="group" aria-label="${type(q)}选项">${options}</div>
  ${locked?solution(q,a):''}
  ${db.notes[id]?`<button class="my-note" data-act="note" data-v="${id}"><strong>${ic('note',16)}我的笔记</strong><span>${h(db.notes[id])}</span></button>`:''}
- <div class="qfoot">
+ <div class="qfoot ${manual?'awaiting':''}">
  ${btn('prev','上一题','back','outline previous','',r.at===0?'disabled':'')}
  ${manual?btn('next',last?'检查':'跳过','','skip'):''}
- ${manual?btn('submit','提交答案'+ic('enter',17),'','primary forward','',!chosen?'disabled':''):btn('next',forward+ic(last&&complete&&!study?'stats':'next',18),'','primary forward')}
+ ${manual?btn('submit','提交答案','','primary forward','',!chosen?'disabled':''):btn('next',forward+ic(last&&complete&&!study?'stats':'next',18),'','primary forward')}
  </div></section>
- <div class="keyline">${ic('keyboard',17)}<span><kbd>A</kbd> – <kbd>${letter(q.o.length-1)}</kbd> 选择</span><span><kbd>←</kbd> <kbd>→</kbd> 切题</span><span><kbd>Enter</kbd> ${manual?'提交':'下一题'}</span><span><kbd>F</kbd> 收藏</span></div>`
+ <div class="keyline">${ic('keyboard',17)}<span><kbd>A</kbd> – <kbd>${letter(q.o.length-1)}</kbd> 选择</span><span><kbd>←</kbd> <kbd>→</kbd> 切题</span><span><kbd>F</kbd> 收藏</span></div>`
 }
 function practice(){
  return `${toolbar()}<div class="layout"><div class="left">${questionCard()}</div><aside>${goalBox()}${answerMap()}</aside></div>`
@@ -309,7 +342,7 @@ function fillSearch(){
 function pool(){
  return ids.filter(id=>{
   const q=Q[id];
-  return compose.ch.includes(q.k)&&({all:true,single:q.a.length===1,multi:q.a.length>1,combo:q.c===1}[compose.type])&&({all:true,new:!practiced(id),wrong:wrong(id),fav:db.fav[id]}[compose.where])
+  return compose.ch.includes(q.k)&&({all:true,single:!q.tf&&q.a.length===1,multi:q.a.length>1,tf:!!q.tf,combo:q.c===1}[compose.type])&&({all:true,new:!practiced(id),wrong:wrong(id),fav:db.fav[id]}[compose.where])
  })
 }
 function composer(start=true){
@@ -322,7 +355,7 @@ function composer(start=true){
  return `<div class="choose-line"><button data-act="chooseSub" data-v="${x}"><span class="tick ${n?'on':''}">${n?ic(n===ks.length?'check':'minus',14):''}</span>${subjects[x]}</button>${btn('expand',`${n} / ${ks.length} ${ic(compose.expanded===x?'down':'right',16)}`,'','expand',x)}</div>
  ${compose.expanded===x?'<div class="subchoices">'+ks.map(k=>btn('chooseCh',`<span class="tick ${compose.ch.includes(k)?'on':''}">${compose.ch.includes(k)?ic('check',14):''}</span>${h(label(k))}`,'','',k)).join('')+'</div>':''}`
  }).join('')}</div>
- ${list('type','题型',{all:'不限',single:'单选题',multi:'多选题',combo:'综合题'})}
+ ${list('type','题型',{all:'不限',single:'单选题',multi:'多选题',tf:'判断题',combo:'综合题'})}
  ${list('where','选题范围',{all:'全部题',new:'未做题',wrong:'错题',fav:'收藏'})}
  ${list('num','抽取题数',{10:'10',20:'20',30:'30',50:'50',all:'全部'})}`,'composer',
  `<span class="small muted">可选 ${p.length} 题</span>${btn('buildMix','随机练习 '+howMany+' 题','shuffle','primary','',p.length?'':'disabled')}`,!start)
@@ -350,20 +383,17 @@ function note(id){
 function settings(goal=false){
  pop('settings',goal?'今日目标':'学习设置',`<div class="setting-row"><div><b>每日练习目标</b><small>每提交一次答案计 1 题，最多设置 500 题</small></div><label><input aria-label="每日练习目标" type="number" id="targetCount" min="1" max="500" value="${db.pref.goal}" inputmode="numeric"> 题</label></div>
  <div class="pills goalPicks">${[10,20,30,50,100].map(n=>btn('setGoal',n+' 题','',n===db.pref.goal?'sel':'',n)).join('')}</div>
- ${goal?'':`<label class="setting-row"><div><b>单选题自动判题</b><small>关闭后需手动提交。多选题须全部选对才得分</small></div><input type="checkbox" role="switch" id="auto" ${db.pref.auto?'checked':''}></label>
- <div class="setting-row"><b>题目字号</b><div class="segments" id="fontSize">${['标准','大','特大'].map((t,i)=>btn('font',t,'',i===db.pref.font?'sel':'',i)).join('')}</div></div>
+ ${goal?'':`<div class="setting-row"><b>题目字号</b><div class="segments" id="fontSize">${['标准','大','特大'].map((t,i)=>btn('font',t,'',i===db.pref.font?'sel':'',i)).join('')}</div></div>
  <div class="setting-row"><div><b>本地学习记录</b><small>换设备、移动网页或清理浏览器前请导出备份。</small></div></div>
  <div class="backup">${btn('export','导出进度','export','outline')+btn('import','导入备份','import','outline')}</div>
- <details><summary>关于题库与数据</summary><p>基于 ykb_copyer 仓库快照 1a055f14 及本地五科 Word 筛选。共 ${ids.length} 题，${allPoints} 个考点，每个标签最多 2 题。综合题可涉及多个概念。药理学与微生物学按讲义范围编排，药理学并未核实为第五版。</p><p>题干、答案和解析沿用题库记录，教材版次可能有差异。仅供课程复习，请以授课教材为准。学习记录留在当前浏览器，不联网同步。</p>${btn('clearAll','清空本地学习记录','','link red-text')}</details>`}`,goal?'narrow':'settings',btn('close','取消','','outline')+btn('saveSettings','保存设置','check','primary'));
+ <details><summary>关于题库与数据</summary><p>六科共 ${ids.length} 题，覆盖 ${keys.length} 个章节与专题、${allPoints} 个考点。生化和病理生理学按第 10 版教材编排，其他四科按《知识点汇总》编排。药理学讲义尚未核实为第五版。</p><p>选好后点「提交答案」再判题，多选题须全部选对。每题解析下方附资料原文和出处。学习记录保存在当前浏览器。</p>${btn('clearAll','清空本地学习记录','','link red-text')}</details>`}`,goal?'narrow':'settings',btn('close','取消','','outline')+btn('saveSettings','保存设置','check','primary'));
  if(goal)$('targetCount').select()
 }
 function saveSettings(){
  const goal=Number($('targetCount').value);
  if(!Number.isInteger(goal)||goal<1||goal>500){$('targetCount').setCustomValidity('请输入 1 至 500 的整数');$('targetCount').reportValidity();return}
  db.pref.goal=goal;
- if($('auto')){
-  db.pref.auto=$('auto').checked;db.pref.font=Number($('fontSize').querySelector('.sel').dataset.v)
- }
+ if($('fontSize'))db.pref.font=Number($('fontSize').querySelector('.sel').dataset.v)
  closePop();save();render();toast('学习设置已更新')
 }
 function exportState(){
@@ -425,7 +455,7 @@ function pick(l){
  let a=r.drafts[id]||'';
  a=a.includes(l)?a.replace(l,''):q.a.length===1?l:[...a,l].sort().join('');
  if(a)r.drafts[id]=a;else delete r.drafts[id];
- if(a&&db.pref.auto&&q.a.length===1)submit();else {save();render()}
+ save();render()
 }
 function toggleStar(id){
  if(db.fav[id])delete db.fav[id];else db.fav[id]=Date.now();
@@ -553,17 +583,13 @@ document.addEventListener('keydown',e=>{
  if(mod||e.altKey||modal||page!=='practice'||e.target.closest('textarea,input,select'))return;
  if(k==='escape'&&focusMode){focusMode=false;render();return}
  if(k==='enter'&&e.target.closest('button'))return;
- if(['arrowleft','arrowright','enter','f','n'].includes(k)||/^[a-e1-5]$/.test(k)){
+ if(['arrowleft','arrowright','f','n'].includes(k)||/^[a-e1-5]$/.test(k)){
   e.preventDefault();
   if(k==='arrowleft')move(-1);
   else if(k==='arrowright')move(1);
   else if(k==='f')toggleStar(activeId());
   else if(k==='n')note(activeId());
-  else if(k==='enter'){
-   if(current().drafts[activeId()]&&!study)submit();
-   else if(!study&&!current().results[activeId()]&&(Q[activeId()].a.length>1||!db.pref.auto))toast('请先选择答案');
-   else move(1)
-  }else pick(isNaN(+k)?k.toUpperCase():letter(Number(k)-1))
+  else pick(isNaN(+k)?k.toUpperCase():letter(Number(k)-1))
  }
 });
 window.addEventListener('storage',e=>{
