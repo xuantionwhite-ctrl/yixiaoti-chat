@@ -885,16 +885,20 @@ function validateState(o){
   u.rounds[k]=rr
  }
  if(!(keys.includes(o.active)||['mix','review'].includes(o.active)&&has(u.rounds,o.active)))throw Error();
+ if(typeof o.epoch==='string'&&o.epoch.length<=80)u.epoch=o.epoch;
  u.active=o.active;
  return u
 }
-let db=blank(),saveProblem=false,protectedLoad=false;
+let db=blank(),saveProblem=false,protectedLoad=false,lastRaw=null,rescueRaw=null,noteOrigin='';
 try{
  for(const key of [noteKey,...legacyKeys]){
   const raw=localStorage.getItem(key);
-  if(!raw)continue;
+  if(raw===null)continue;
+  rescueRaw=raw;
   db=validateState(JSON.parse(raw));
-  if(key!==noteKey)localStorage.setItem(noteKey,JSON.stringify(db));
+  lastRaw=key===noteKey?raw:JSON.stringify(db);
+  if(key!==noteKey)localStorage.setItem(noteKey,lastRaw);
+  rescueRaw=null;
   break
  }
 }
@@ -920,10 +924,119 @@ const correctN=r=>Object.keys(r.results).filter(id=>Q[id].a===r.results[id]).len
 const answered=r=>Object.keys(r.results).length;
 const wrong=id=>progress[id]?.ok===false;
 const practiced=id=>!!progress[id];
-function save(){
- try{if(protectedLoad)throw Error();localStorage.setItem(noteKey,JSON.stringify(db));saveProblem=false}
- catch{saveProblem=true;document.body.classList.add('unsaved')}
+// Each tab remembers the last state it observed. Apply only local edits to
+// the latest saved state, inside one origin-wide lock when available.
+const cloneState=o=>JSON.parse(JSON.stringify(o));
+let baseState=cloneState(db),dirty=false,scheduled=null,replaceAll=false;
+const freshRounds=new Set();
+const stamp=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+function patchMap(out,base,local){
+ for(const id of new Set([...Object.keys(base),...Object.keys(local)])){
+  if(base[id]===local[id])continue;
+  if(has(local,id))out[id]=local[id];else delete out[id]
+ }
 }
+function mergeState(remote){
+ const b=baseState;
+ for(const part of ['notes','fav','pref'])patchMap(remote[part],b[part],db[part]);
+ // History is append-only between explicit resets or imports.
+ remote.history.push(...db.history.slice(b.history.length));
+ remote.history.sort((a,b)=>a[2]-b[2]);
+ for(const [k,r] of Object.entries(db.rounds)){
+  const prev=b.rounds[k],other=remote.rounds[k];
+  if(!other||freshRounds.has(k)){remote.rounds[k]=cloneState(r);continue}
+  if(!keys.includes(k)&&r.base.join()!==other.base.join())continue;
+  const oldId=other.list[other.at];
+  if(prev && (prev.order!==r.order||prev.list.join()!==r.list.join())){
+   other.order=r.order;other.list=r.list.slice()
+  }
+  const id=k===db.active||prev?.at!==r.at?r.list[r.at]:oldId;
+  other.at=Math.max(0,other.list.indexOf(id));
+  for(const tag of ['drafts','results'])patchMap(other[tag],prev?.[tag]||{},r[tag]);
+  for(const id of Object.keys(other.results))delete other.drafts[id]
+ }
+ remote.active=db.active;
+ return remote
+}
+function protect(raw){
+ protectedLoad=true;rescueRaw=raw;saveProblem=true;render()
+}
+function adopt(remote,raw,reset){
+ const active=db.active,roundHere=db.rounds[active];
+ if(!reset&&roundHere){
+  const target=remote.rounds[active];
+  if(!target&&keys.includes(active))remote.rounds[active]=roundHere;
+  if(remote.rounds[active]){
+   remote.active=active;
+   const pos=remote.rounds[active].list.indexOf(roundHere.list[roundHere.at]);
+   if(pos>=0)remote.rounds[active].at=pos
+  }
+ }
+ db=remote;lastRaw=raw;baseState=cloneState(db);protectedLoad=saveProblem=dirty=replaceAll=false;
+ freshRounds.clear();rescueRaw=null;
+ if(reset){study=false;page='practice';closePop()}
+ rebuild();render()
+}
+function reconcile(write){
+ const raw=localStorage.getItem(noteKey);
+ if(!write&&raw===lastRaw&&!protectedLoad)return;
+ let next=db,changed=raw!==lastRaw||protectedLoad,conflict=null;
+ if(changed&&!replaceAll){
+  let remote;
+  try{remote=raw===null?blank():validateState(JSON.parse(raw))}
+  catch{protect(raw);return}
+  const reset=raw===null||remote.epoch!==baseState.epoch;
+  if(reset||!write){
+   adopt(remote,raw,reset);
+   toast(reset?'另一窗口已清空或恢复学习记录':'另一窗口的进度已更新');return
+  }
+  // The note may have changed after the editor closed but before the lock.
+  for(const id of new Set([...Object.keys(baseState.notes),...Object.keys(db.notes)])){
+   const before=baseState.notes[id],ours=db.notes[id],theirs=remote.notes[id];
+   if(ours!==before&&theirs!==before&&ours!==theirs){
+    conflict={id,text:ours||''};
+    if(theirs===undefined)delete db.notes[id];else db.notes[id]=theirs;
+    break
+   }
+  }
+  next=mergeState(remote)
+ }
+ if(!write)return;
+ const value=JSON.stringify(next);
+ localStorage.setItem(noteKey,value);
+ if(changed){
+  adopt(next,value,false);
+  if(conflict){
+   note(conflict.id);$('noteText').value=conflict.text;
+   dialog.querySelector('.muted').textContent='另一窗口也修改了这条笔记。已保存的内容为「'+(noteOrigin||'空')+'」。请合并后保存，或取消以保留另一窗口的版本。'
+  }
+ }
+ else{
+  lastRaw=value;baseState=JSON.parse(value);dirty=replaceAll=saveProblem=false;
+  freshRounds.clear();document.body.classList.remove('unsaved')
+ }
+}
+function failedSave(){saveProblem=true;document.body.classList.add('unsaved')}
+function flushSave(){
+ if(!dirty||protectedLoad)return;
+ try{reconcile(true)}catch{failedSave()}
+}
+function save(replace=false){
+ if(protectedLoad&&!replace){failedSave();return}
+ if(replace){
+  protectedLoad=false;rescueRaw=null;db.epoch=stamp();replaceAll=true;freshRounds.clear()
+ }
+ dirty=true;
+ if(!navigator.locks){flushSave();return}
+ if(!scheduled)scheduled=navigator.locks.request(noteKey,flushSave).catch(failedSave).finally(()=>{scheduled=null});
+ return scheduled
+}
+function checkOtherTab(){
+ if(dirty&&!protectedLoad)return;
+ try{reconcile(false)}catch{failedSave()}
+}
+window.addEventListener('pagehide',flushSave);
+window.addEventListener('pageshow',e=>{if(e.persisted)checkOtherTab()});
 function toast(msg){
  const n=$('notice');n.textContent=msg;n.classList.add('visible');
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.classList.remove('visible'),2400)
@@ -951,7 +1064,7 @@ function header(){
  <nav aria-label="主导航">${nav()}</nav><div class="head-actions">
  ${btn('search','<span>搜题</span><kbd>Ctrl K</kbd>','search','search-btn','','aria-label="搜索题目或考点"')}
  <span class="sep"></span>${tool('theme',db.pref.dark?'sun':'moon',db.pref.dark?'浅色模式':'深色模式')}${tool('settings','settings','学习设置')}</div></div>
- <div class="save-warning">无法自动保存，请在学习设置中导出进度备份。</div>`;
+ <div class="save-warning">${protectedLoad?(rescueRaw===null?'无法访问本地存储，请检查浏览器权限。':'存档读取失败，已停止自动保存。请在学习设置中导出原始存档。'):'无法自动保存，请在学习设置中导出进度备份。'}</div>`;
  $('bottom').innerHTML=nav(true)
 }
 function goalBox(){
@@ -1194,6 +1307,7 @@ function report(){
  'report',btn('scope','切换章节','book','outline')+(done?(keys.includes(db.active)&&keys.indexOf(db.active)<keys.length-1?btn('chapter','下一章'+ic('next'),'','primary',keys[keys.indexOf(db.active)+1]):btn('compose','自选组卷','layers','primary')):btn('unanswered','继续未答'+ic('next'),'','primary')))
 }
 function note(id){
+ noteOrigin=db.notes[id]||'';
  pop('note','我的笔记',`<div class="quote">${h(Q[id].t)}</div><textarea id="noteText" aria-label="笔记内容" rows="7" maxlength="3000" placeholder="记下解题方法、易错选项或记忆口诀…">${h(db.notes[id]||'')}</textarea><small class="muted">笔记保存在此浏览器，可在「我的收藏」中集中查看。</small>`,'',
  btn('close','取消','','outline')+btn('saveNote','保存笔记','check','primary',id));
  $('noteText').focus()
@@ -1203,7 +1317,7 @@ function settings(goal=false){
  <div class="pills goalPicks">${[10,20,30,50,100].map(n=>btn('setGoal',n+' 题','',n===db.pref.goal?'sel':'',n)).join('')}</div>
  ${goal?'':`<div class="setting-row"><b>题目字号</b><div class="segments" id="fontSize">${['标准','大','特大'].map((t,i)=>btn('font',t,'',i===db.pref.font?'sel':'',i)).join('')}</div></div>
  <div class="setting-row"><div><b>本地学习记录</b><small>换设备、移动网页或清理浏览器前请导出备份。</small></div></div>
- <div class="backup">${btn('export','导出进度','export','outline')+btn('import','导入备份','import','outline')}</div>
+ <div class="backup">${btn('export',protectedLoad?'导出原始存档':'导出进度','export','outline')+btn('import','导入备份','import','outline')}</div>
  <details><summary>关于题库与数据</summary><p>六科共 ${ids.length} 题，覆盖 ${keys.length} 个章节与专题、${allPoints} 个考点。生化和病理生理学按第 10 版教材编排，其他四科按《知识点汇总》编排。药理学讲义尚未核实为第五版。</p><p>选好后点「提交答案」再判题，多选题须全部选对。每题解析下方附资料原文和出处。学习记录保存在当前浏览器。</p>${btn('clearAll','清空本地学习记录','','link red-text')}</details>`}`,goal?'narrow':'settings',btn('close','取消','','outline')+btn('saveSettings','保存设置','check','primary'));
  if(goal)$('targetCount').select()
 }
@@ -1215,15 +1329,16 @@ function saveSettings(){
  closePop();save();render();toast('学习设置已更新')
 }
 function exportState(){
- const url=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download='医小题-学习进度-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
+ if(protectedLoad&&rescueRaw===null){toast('无法读取原始存档，请检查浏览器权限');return}
+ const url=URL.createObjectURL(new Blob([protectedLoad?rescueRaw:JSON.stringify(db)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=(protectedLoad?'医小题-原始存档-':'医小题-学习进度-')+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
 }
 $('upload').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  try{
   if(file.size>12000000)throw Error();
   const imported=validateState(JSON.parse(await file.text()));
-  confirmPop('恢复备份','备份含 '+imported.history.length+' 次答题、'+Object.keys(imported.fav).length+' 道收藏和 '+Object.keys(imported.notes).length+' 条笔记。恢复后会替换当前学习记录。','恢复备份',()=>{db=imported;protectedLoad=false;study=false;rebuild();save();goPage('practice');toast('已恢复学习记录')})
+  confirmPop('恢复备份','备份含 '+imported.history.length+' 次答题、'+Object.keys(imported.fav).length+' 道收藏和 '+Object.keys(imported.notes).length+' 条笔记。恢复后会替换当前学习记录。','恢复备份',()=>{db=imported;protectedLoad=false;study=false;rebuild();save(true);goPage('practice');toast('已恢复学习记录')})
  }catch{closePop();toast('备份无法读取，请选择本网页导出的 JSON 文件')}
 }
 function goPage(name){
@@ -1237,7 +1352,7 @@ function chooseRound(k,id){
 function startList(list,title,k='review',idx=0,order='order'){
  if(!list.length)return;
  const launch=()=>{
-  db.rounds[k]=round(list,title,order);
+  freshRounds.add(k);db.rounds[k]=round(list,title,order);
   db.rounds[k].at=idx;
   chooseRound(k)
  };
@@ -1261,7 +1376,8 @@ function submit(){
  if(!a||r.results[id]||study)return;
  r.results[id]=a;delete r.drafts[id];
  db.history.push([id,a,Date.now()]);rebuild();save();render();
- const feedback=$('feedback'),bounds=feedback.getBoundingClientRect();
+ const feedback=$('feedback');if(!feedback)return;
+ const bounds=feedback.getBoundingClientRect();
  // Keep the explanation and its source above the navigation bar when they fit.
  // Long excerpts start at the verdict and stay scrollable in the page.
  const footer=document.querySelector('.qfoot').getBoundingClientRect();
@@ -1332,6 +1448,13 @@ function action(a,v,b){
   case 'note':note(v);break;
   case 'saveNote':{
    const n=$('noteText').value.trim();
+   if(!dirty)checkOtherTab();
+   if(modal!=='note')break;
+   if((db.notes[v]||'')!==noteOrigin&&n!==db.notes[v]){
+    noteOrigin=db.notes[v]||'';
+    dialog.querySelector('.muted').textContent='另一窗口修改了此笔记。当前已保存内容为「'+(noteOrigin||'空')+'」。请合并后再次保存，或取消以保留另一窗口的版本。';
+    break
+   }
    if(n)db.notes[v]=n;else delete db.notes[v];closePop();save();render();toast(n?'笔记已保存':'笔记已清空');break
   }
   case 'setGoal':
@@ -1342,12 +1465,12 @@ function action(a,v,b){
   case 'export':exportState();break;
   case 'import':$('upload').click();break;
   case 'clearAll':confirmPop('清空所有学习记录？','将删除本机全部练习进度、答题统计、错题、收藏和笔记。此操作无法撤销，建议先导出备份。','确认清空',()=>{
-    db=blank();protectedLoad=false;study=false;rebuild();save();goPage('practice');toast('已清空本地记录')
+    db=blank();protectedLoad=false;study=false;rebuild();save(true);goPage('practice');toast('已清空本地记录')
    },true);break;
   case 'summary':report();break;
   case 'unanswered':jump(r.list.findIndex(id=>!r.results[id]));break;
   case 'resetRound':confirmPop('重新练习本轮？','本轮将从第一题重新开始，历史答题统计、错题、收藏和笔记都会保留。','重新开始',()=>{
-   db.rounds[db.active]=round(r.base,r.title,r.order);
+   freshRounds.add(db.active);db.rounds[db.active]=round(r.base,r.title,r.order);
    chooseRound(db.active)
   });break;
   case 'statsGo':goPage('stats');break;
@@ -1414,8 +1537,7 @@ document.addEventListener('keydown',e=>{
  }
 });
 window.addEventListener('storage',e=>{
- if(e.key!==noteKey||!e.newValue)return;
- try{db=validateState(JSON.parse(e.newValue));rebuild();if(modal&&modal!=='note')closePop();render();toast('另一窗口的进度已更新')}catch{}
+ if(e.storageArea===localStorage&&(e.key===noteKey||e.key===null))checkOtherTab()
 });
 function midnight(){if(today()!==latestDay){rebuild();if(!modal)render()}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)midnight()});
