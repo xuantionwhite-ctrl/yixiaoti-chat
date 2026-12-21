@@ -15,14 +15,14 @@ const label=k=>chapters[k].join(' ');
 const type=q=>q.tf?'判断题':q.a.length>1?'多选题':'单选题';
 const allPoints=new Set(questions.map(q=>q.p)).size;
 const shuffle=a=>{const b=a.slice();for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b};
-const noteKey='yi-xiao-ti.course.2',legacyKey='yi-xiao-ti.course.1';
+const noteKey='yi-xiao-ti.course.3',legacyKeys=['yi-xiao-ti.course.2','yi-xiao-ti.course.1'];
 const prefDefaults={dark:false,goal:20,font:0};
-function blank(){return {version:2,pref:{...prefDefaults},history:[],fav:{},notes:{},rounds:{},active:keys[0]}}
+function blank(){return {version:3,pref:{...prefDefaults},history:[],fav:{},notes:{},rounds:{},active:keys[0]}}
 function round(list,title='',order='order'){
  return {base:[...list],list:order==='shuffle'?shuffle(list):[...list],title,order,at:0,results:{},drafts:{}}
 }
-function migrateV1(o){
- if(!o||o.version!==1||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效旧存档');
+function migrateLegacy(o){
+ if(!o||![1,2].includes(o.version)||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效旧存档');
  const u=blank(),validMs=t=>Number.isSafeInteger(t)&&t>0&&t<1e14;
  const choices=(id,a)=>known(id)&&typeof a==='string'&&/^[A-E]{1,5}$/.test(a)&&a===[...new Set(a)].sort().join('')&&[...a].every(c=>c.charCodeAt(0)-65<Q[id].o.length)&&(Q[id].a.length>1||a.length===1);
  u.pref={goal:Number.isInteger(o.pref.goal)&&o.pref.goal>=1&&o.pref.goal<=500?o.pref.goal:20,dark:!!o.pref.dark,font:[0,1,2].includes(o.pref.font)?o.pref.font:0};
@@ -53,8 +53,8 @@ function migrateV1(o){
  return u
 }
 function validateState(o){
- if(o?.version===1)return migrateV1(o);
- if(!o||o.version!==2||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效备份');
+ if([1,2].includes(o?.version))o=migrateLegacy(o);
+ if(!o||o.version!==3||!o.pref||!Array.isArray(o.history)||!o.fav||!o.notes||!o.rounds)throw Error('无效备份');
  const u=blank(),validMs=t=>Number.isSafeInteger(t)&&t>0&&t<1e14;
  const choices=(id,a)=>known(id)&&typeof a==='string'&&/^[A-E]{1,5}$/.test(a)&&a===[...new Set(a)].sort().join('')&&[...a].every(c=>c.charCodeAt(0)-65<Q[id].o.length)&&(Q[id].a.length>1||a.length===1);
  if(!Number.isInteger(o.pref.goal)||o.pref.goal<1||o.pref.goal>500) throw Error();
@@ -68,10 +68,17 @@ function validateState(o){
  for(const [k,r] of Object.entries(o.rounds)){
   if(![...keys,'mix','review'].includes(k)||!Array.isArray(r.list)||!r.list.length||!r.list.every(known)||typeof r.title!=='string'||r.title.length>100||!['order','shuffle'].includes(r.order))throw Error();
   const set=new Set(r.list);
-  if(set.size!==r.list.length||!Array.isArray(r.base)||r.base.length!==set.size||new Set(r.base).size!==set.size||!r.base.every(id=>set.has(id))||keys.includes(k)&&r.base.join()!=bank[k].join())throw Error();
+  if(set.size!==r.list.length||!Array.isArray(r.base)||r.base.length!==set.size||new Set(r.base).size!==set.size||!r.base.every(id=>set.has(id))||keys.includes(k)&&r.base.some(id=>Q[id].k!==k))throw Error();
   if(!Number.isInteger(r.at)||r.at<0||r.at>=r.list.length)throw Error();
   const rr=round(r.base,r.title);
   rr.list=r.list;rr.at=r.at;rr.order=r.order;
+  // Keep the current question when a new release adds questions to a chapter.
+  // Custom papers and review lists intentionally retain their original scope.
+  if(keys.includes(k)&&r.base.join()!==bank[k].join()){
+   rr.base=bank[k].slice();
+   rr.list=r.order==='order'?rr.base.slice():[...r.list,...shuffle(rr.base.filter(id=>!set.has(id)))];
+   rr.at=rr.list.indexOf(r.list[r.at])
+  }
   for(const tag of ['results','drafts'])for(const [id,a] of Object.entries(r[tag])){
    if(!set.has(id)||!choices(id,a))throw Error();rr[tag][id]=a
   }
@@ -82,11 +89,19 @@ function validateState(o){
  return u
 }
 let db=blank(),saveProblem=false,protectedLoad=false;
-try{let raw=localStorage.getItem(noteKey);if(raw)db=validateState(JSON.parse(raw));else {const old=localStorage.getItem(legacyKey);if(old){db=migrateV1(JSON.parse(old));localStorage.setItem(noteKey,JSON.stringify(db))}}}
+try{
+ for(const key of [noteKey,...legacyKeys]){
+  const raw=localStorage.getItem(key);
+  if(!raw)continue;
+  db=validateState(JSON.parse(raw));
+  if(key!==noteKey)localStorage.setItem(noteKey,JSON.stringify(db));
+  break
+ }
+}
 catch{saveProblem=true;protectedLoad=true}
 let page='practice',focusMode=false,study=false,toastTimer=0,modal='',dialog=$('dialog'),sview='',viewSub='',lookup='',pending=null,compose=null,prevFocus=null;
 let progress={},daily={},latestDay=today(),listFilter='',listText='',listOrder='time',listTab='',lastBackup=null;
-const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.t,q.p,subjects[q.k[0]],label(q.k),...q.o,q.source,q.quote].join(' ').toLowerCase().replace(/\s/g,'')]));
+const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.id,q.t,q.p,subjects[q.k[0]],label(q.k),...q.o,q.source,q.quote].join(' ').toLowerCase().replace(/\s/g,'')]));
 function rebuild(){
  progress={};daily={};latestDay=today();
  for(const [id,a,t] of db.history){
@@ -173,9 +188,10 @@ function solution(q,a){
  <div class="verdict">${ic(study?'book':match?'ok':'warn',20)}<strong>${study?'参考答案':match?'回答正确':'回答错误'}</strong>
  ${!study?`<span>你的答案 <b>${a}</b></span>`:''}<span>${study?'':'正确答案 '}<b class="answer-key">${q.a}</b></span>
  </div>
+ <div class="answer-text" aria-label="正确选项内容">${[...q.a].map(c=>`<div><b>${c}</b>${h(q.o[c.charCodeAt(0)-65])}</div>`).join('')}</div>
  <div class="why"><div class="explain-title">${ic('bulb',19)}答案解析</div>
- <p>${h(q.e)}</p><div class="sources"><button data-act="point" data-v="${h(q.p)}" title="查看同考点题目">${ic('layers',14)}${h(q.p)}</button><span>${h(q.r?q.r+' · ':'')}题目 ${h(q.id.split('-')[1])}</span></div></div>
- <div class="source-text"><strong>对应资料原文</strong><blockquote>${h(q.quote)}</blockquote><small>${h(q.source)}</small></div></section>`
+ <p>${h(q.e)}</p><div class="sources"><button data-act="point" data-v="${h(q.p)}" title="查看同考点题目">${ic('layers',14)}${h(q.p)}</button><span>${h(q.r?q.r+' · ':'')}题号 ${h(q.id)}</span></div></div>
+ <div class="source-text"><strong>对应资料原文</strong><blockquote>${h(q.quote).replaceAll('V̇A / Q̇','V̇<sub>A</sub> / Q̇')}</blockquote><small>${h(q.source)}</small></div></section>`
 }
 function questionCard(){
  const r=current(),id=activeId(),q=Q[id],a=r.results[id],multi=q.a.length>1;
@@ -220,6 +236,8 @@ function libIds(){
  return arr.sort((a,b)=>(listOrder==='often'?(progress[b]?.wrong||0)-(progress[a]?.wrong||0):0)||stamp(b)-stamp(a))
 }
 function matches(txt,pool=ids){
+ const key=txt.trim().toUpperCase();
+ if(known(key))return pool.includes(key)?[key]:[];
  const ts=txt.toLowerCase().trim().split(/\s+/).filter(Boolean);
  return pool.filter(id=>ts.every(t=>indexByText[id].includes(t)||db.notes[id]?.toLowerCase().includes(t)))
 }
@@ -326,7 +344,7 @@ function modes(){
 }
 function search(txt='',point=false){
  lookup=txt;searchCount=35;
- pop('search',point?'同考点练习':'搜索题目',`<label class="find">${ic('search',21)}<input type="search" id="findInput" maxlength="120" value="${h(txt)}" placeholder="输入题干、选项或考点" autocomplete="off"></label><div id="searchResults"></div>`,'search-dialog');
+ pop('search',point?'同考点练习':'搜索题目',`<label class="find">${ic('search',21)}<input type="search" id="findInput" maxlength="120" value="${h(txt)}" placeholder="搜索题号、题干、考点或原文" autocomplete="off"></label><div id="searchResults"></div>`,'search-dialog');
  dialog.dataset.point=point?'yes':'no';fillSearch();if(!point)$('findInput').focus()
 }
 const searchPool=()=>dialog.dataset.point==='yes'?ids.filter(id=>Q[id].p===lookup):matches(lookup);
@@ -444,8 +462,11 @@ function submit(){
  r.results[id]=a;delete r.drafts[id];
  db.history.push([id,a,Date.now()]);rebuild();save();render();
  const feedback=$('feedback'),bounds=feedback.getBoundingClientRect();
- const visible=innerHeight-$('bottom').offsetHeight-95;
- const raise=Math.min(bounds.top-78,bounds.bottom-visible,Math.max(0,bounds.top-visible*.52));
+ // Keep the explanation and its source above the navigation bar when they fit.
+ // Long excerpts start at the verdict and stay scrollable in the page.
+ const footer=document.querySelector('.qfoot').getBoundingClientRect();
+ const visible=Math.min(innerHeight-$('bottom').offsetHeight,footer.top)-14;
+ const raise=Math.min(bounds.top-18,bounds.bottom-visible);
  if(raise>2)window.scrollBy({top:raise,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  if(daily[today()].count===db.pref.goal)toast('今日目标达成，辛苦啦！')
 }

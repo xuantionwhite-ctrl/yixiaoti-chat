@@ -653,6 +653,12 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
 
 
 /* Source excerpts and tap-to-submit practice flow */
+.answer-text{display:none}
+@media(max-width:780px){
+ .answer-text{display:grid;gap:4px;margin-top:10px;color:var(--ink);font-size:calc(14px * var(--zoom));line-height:1.65}
+ .answer-text div{display:grid;grid-template-columns:22px minmax(0,1fr);overflow-wrap:anywhere}
+ .answer-text b{color:var(--go)}
+}
 .source-text{margin-top:18px;padding:15px 16px 14px;border:1px solid var(--line);border-radius:12px;background:var(--pale);color:var(--body)}
 .source-text>strong{display:block;color:var(--ink);font-size:14px;margin-bottom:9px}
 .source-text blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-size:calc(15px * var(--zoom))}
@@ -660,7 +666,9 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
 @media(max-width:780px) and (min-height:540px){
  .qfoot.awaiting{position:sticky;bottom:calc(60px + env(safe-area-inset-bottom));z-index:2;padding:11px 0 12px;margin-bottom:-12px;background:var(--paper);box-shadow:0 -8px 18px -16px #18274180}
  .focused .qfoot.awaiting{bottom:0}
- .option,.source-text{scroll-margin-bottom:calc(144px + env(safe-area-inset-bottom))}
+ .option,.source-text,.source-text small,.my-note{scroll-margin-bottom:calc(148px + env(safe-area-inset-bottom))}
+ #notice{top:calc(10px + env(safe-area-inset-top));bottom:auto;padding:8px 14px;font-size:13px}
+ .focused #notice{top:auto;bottom:calc(82px + env(safe-area-inset-bottom))}
 }
 @media(max-width:570px){
  .source-text{margin-top:14px;padding:13px 12px}
