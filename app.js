@@ -433,14 +433,18 @@ function confirmPop(title,message,ok,action,danger=false){
 function scope(subject){
  sview=subject||activeId()[0];
  pop('scope','选择科目与章节'+btn('points','考点清单','layers','link head-point'),`<div class="scope-pages">
- <div class="scope-sub">${subjectsKeys.map(x=>btn('scopeTab',`${subjects[x]}<small>${ids.filter(id=>id[0]===x).length} 题</small>`,'','',x)).join('')}</div>
+ <div class="scope-sub" role="group" aria-label="${subjectsKeys.length} 门科目">${subjectsKeys.map(x=>btn('scopeTab',`${subjects[x]}<small>${ids.filter(id=>id[0]===x).length} 题</small>`,'','',x)).join('')}</div>
  <div class="scope-ch" id="chapterList"></div></div>`,'wide-dialog scope-dialog',
  `<div class="mix-links">${['mix','review'].filter(k=>db.rounds[k]).map(k=>btn('resume','继续'+(k==='mix'?'组卷':'重练'),'history','link',k)).join('')}</div>${btn('compose','自选组卷','layers','primary')}`);
  scopeList()
 }
 function scopeList(){
  dialog.querySelector('.head-point').dataset.v=(sview===activeId()[0]?Q[activeId()].k:keys.find(k=>k[0]===sview));
- dialog.querySelectorAll('[data-act=scopeTab]').forEach(b=>b.classList.toggle('sel',b.dataset.v===sview));
+ dialog.querySelectorAll('[data-act=scopeTab]').forEach(b=>{
+  const selected=b.dataset.v===sview;
+  b.classList.toggle('sel',selected);
+  b.setAttribute('aria-pressed',String(selected))
+ });
  $('chapterList').innerHTML=`<div class="between chapter-desc"><b>${subjects[sview]}</b><span>已练 / 总题数</span></div>${sview==='D'?'<p class="hint">依 19 份讲义匹配，未核实为第五版。</p>':''}
  ${keys.filter(k=>k[0]===sview).map(k=>{
   const n=bank[k].filter(practiced).length;

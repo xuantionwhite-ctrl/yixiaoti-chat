@@ -511,9 +511,10 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
  .nums h4{gap:6px}
  .sub-progress{font-size:13px;grid-template-columns:1fr 66px 35px 14px;gap:7px}
  .sub-progress .bar{grid-row:2;grid-column:1/-1;height:5px}
- .scope-pages{grid-template-columns:103px 1fr;height:min(63dvh,600px)}
- .scope-sub{padding:8px 5px;gap:2px}
- .scope-sub button{font-size:13px;padding:11px 7px;line-height:1.6}
+ .scope-pages{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(65dvh,600px)}
+ .scope-sub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px;overflow:visible;border-bottom:1px solid var(--line)}
+ .scope-sub button{min-height:44px;min-width:0;gap:2px;padding:5px 8px;background:var(--paper);border:1px solid var(--line);font-size:13px;line-height:1.3}
+ .scope-sub button.sel{border-color:var(--accent);background:var(--soft)}
  .scope-sub small{font-size:11px}
  .scope-ch{padding:4px 6px}
  .scope-ch .ch-row{padding:9px 7px;gap:2px 5px;display:grid;grid-template-columns:1fr auto;line-height:1.6;font-size:14px}
@@ -557,7 +558,6 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
  .verdict .icon{display:none}
  .library>.pills{margin-inline:-11px;padding-inline:11px}
  .item-info{flex-wrap:wrap}
- .scope-pages{grid-template-columns:90px 1fr}
 }
 @media(max-height:520px){
  dialog[open],dialog.wide-dialog,dialog.search-dialog,dialog.narrow{max-height:96dvh}
@@ -566,6 +566,11 @@ textarea{width:100%;border:1px solid var(--edge);border-radius:12px;display:bloc
  .scope-pages{height:calc(96dvh - 114px)}
  .scope-sub button{padding-block:7px}
  .mobile-sheet .sheet .between{top:15px}
+}
+@media(max-width:900px) and (max-height:520px) and (orientation:landscape) and (pointer:coarse){
+ .scope-pages{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .scope-sub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px 8px;overflow:visible;border-bottom:1px solid var(--line)}
+ .scope-sub button{min-height:42px;min-width:0;gap:2px;padding:4px 8px;font-size:13px;line-height:1.3}
 }
 @media(prefers-reduced-motion:reduce){
  *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
