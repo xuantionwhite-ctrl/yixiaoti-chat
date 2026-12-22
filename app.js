@@ -333,9 +333,9 @@ function questionCard(){
  <div class="qfoot ${manual?'awaiting':''}">
  ${btn('prev','上一题','back','outline previous','',r.at===0?'disabled':'')}
  ${manual?btn('next',last?'检查':'跳过','','skip'):''}
- ${manual?btn('submit','提交答案','','primary forward','',!chosen?'disabled':''):btn('next',forward+ic(last&&complete&&!study?'stats':'next',18),'','primary forward')}
+ ${manual?btn('submit','提交答案','','primary forward','','aria-keyshortcuts="Space" title="提交答案（空格键）"'+(!chosen?' disabled':'')):btn('next',forward+ic(last&&complete&&!study?'stats':'next',18),'','primary forward')}
  </div></section>
- <div class="keyline">${ic('keyboard',17)}<span><kbd>A</kbd> – <kbd>${letter(q.o.length-1)}</kbd> 选择</span><span><kbd>←</kbd> <kbd>→</kbd> 切题</span><span><kbd>F</kbd> 收藏</span></div>`
+ <div class="keyline">${ic('keyboard',17)}<span><kbd>A</kbd> – <kbd>${letter(q.o.length-1)}</kbd> 选择</span><span><kbd>空格</kbd> 提交</span><span><kbd>←</kbd> <kbd>→</kbd> 切题</span><span><kbd>F</kbd> 收藏</span></div>`
 }
 function practice(){
  return `${toolbar()}<div class="layout"><div class="left">${questionCard()}</div><aside>${goalBox()}${answerMap()}</aside></div>`
@@ -727,6 +727,15 @@ document.addEventListener('keydown',e=>{
  if(mod||e.altKey||modal||page!=='practice'||e.target.closest('textarea,input,select'))return;
  if(k==='escape'&&focusMode){focusMode=false;render();return}
  if(k==='enter'&&e.target.closest('button'))return;
+ if(k===' '){
+  if(e.defaultPrevented||e.shiftKey||e.target.isContentEditable||
+     e.target.closest('button:not([data-act="submit"]),a[href],summary,[role="button"]'))return;
+  const submitButton=document.querySelector('button[data-act="submit"]:enabled');
+  if(!submitButton)return;
+  e.preventDefault();
+  submitButton.click();
+  return
+ }
  if(['arrowleft','arrowright','f','n'].includes(k)||/^[a-e1-5]$/.test(k)){
   e.preventDefault();
   if(k==='arrowleft')move(-1);
