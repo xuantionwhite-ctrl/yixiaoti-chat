@@ -93,6 +93,12 @@ aside{display:grid;gap:18px}
 .card{background:var(--paper);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:18px}
 .quiz{padding:30px 34px 26px}
 .qtop{min-height:30px;gap:5px}
+.swipe-tip{display:none}
+@media(any-pointer:coarse){
+ .quiz{touch-action:pan-y pinch-zoom}
+ .swipe-tip{display:block;margin:8px 0 0;color:var(--hint);font-size:12px}
+}
+
 .qmeta{gap:12px}
 .type{background:var(--soft);color:var(--accent);border-radius:7px;display:inline-flex;align-items:center;justify-content:center;line-height:28px;padding:0 11px;font-size:13px;font-weight:650;letter-spacing:.2px;white-space:nowrap}
 .multi{color:var(--violet);background:var(--lilac)}
@@ -1131,6 +1137,7 @@ function questionCard(){
  <span class="type ${multi?'multi':''}">${type(q)}</span>${q.c?'<span class="type combo">综合</span>':''}
  <button class="counter" data-act="map" aria-label="打开答题卡"><strong>${r.at+1}</strong><span>/</span>${r.list.length}${ic('grid',15)}</button>
  </div>${controls}</div>
+ <p class="swipe-tip">左滑下一题 · 右滑上一题</p>
  <h1 class="stem">${h(q.t)}</h1>
  <div class="options" role="group" aria-label="${type(q)}选项">${options}</div>
  ${locked?solution(q,a):''}
@@ -1510,7 +1517,12 @@ function action(a,v,b){
   case 'close':closePop();break
  }
 }
+let swipeClickUntil=0;
 document.addEventListener('click',e=>{
+ if(e.detail>0&&(!e.pointerType||e.pointerType==='touch')&&performance.now()<swipeClickUntil){
+  e.preventDefault();
+  return
+ }
  const b=e.target.closest('[data-act]');
  if(b&&!b.disabled){action(b.dataset.act,b.dataset.v||'',b);return}
  if(e.target===dialog){
@@ -1518,6 +1530,42 @@ document.addEventListener('click',e=>{
   if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closePop()
  }
 });
+// Horizontal swipes start in the question card. Leave edge swipes to the browser.
+let questionSwipe=null;
+document.addEventListener('touchstart',e=>{
+ questionSwipe=null;
+ swipeClickUntil=0;
+ if(e.touches.length!==1||page!=='practice'||modal||dialog.open)return;
+ const card=e.target.closest('.quiz');
+ if(!card||e.target.isContentEditable||e.target.closest('input,textarea,select'))return;
+ const {identifier,clientX,clientY}=e.touches[0];
+ const edge=24;
+ if(clientX<edge||clientX>innerWidth-edge)return;
+ questionSwipe={identifier,x:clientX,y:clientY,scrollY:window.scrollY,card}
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+ if(!questionSwipe)return;
+ const {identifier,x,y}=questionSwipe;
+ const touch=e.touches[0];
+ if(e.touches.length!==1||touch.identifier!==identifier||
+    (Math.abs(touch.clientY-y)>20&&Math.abs(touch.clientY-y)>=Math.abs(touch.clientX-x)))questionSwipe=null
+},{passive:true});
+document.addEventListener('touchcancel',()=>{questionSwipe=null},{passive:true});
+document.addEventListener('touchend',e=>{
+ const swipe=questionSwipe;
+ questionSwipe=null;
+ if(!swipe||!swipe.card.isConnected||e.touches.length||
+    page!=='practice'||modal||dialog.open||Math.abs(window.scrollY-swipe.scrollY)>8||
+    window.getSelection()?.isCollapsed===false)return;
+ const touch=Array.from(e.changedTouches).find(t=>t.identifier===swipe.identifier);
+ if(!touch)return;
+ const dx=touch.clientX-swipe.x,dy=touch.clientY-swipe.y;
+ if(Math.abs(dx)<52||Math.abs(dx)<1.6*Math.abs(dy))return;
+ // Suppress any compatibility click from this gesture, including at the chapter boundaries.
+ swipeClickUntil=performance.now()+450;
+ if(e.cancelable)e.preventDefault();
+ jump(current().at+(dx<0?1:-1))
+},{passive:false});
 dialog.addEventListener('cancel',e=>{e.preventDefault();closePop()});
 document.addEventListener('input',e=>{
  const el=e.target;
