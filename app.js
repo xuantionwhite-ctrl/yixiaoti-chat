@@ -105,7 +105,7 @@ try{
 catch{saveProblem=true;protectedLoad=true}
 let page='practice',focusMode=false,study=false,toastTimer=0,modal='',dialog=$('dialog'),sview='',viewSub='',lookup='',pending=null,compose=null,prevFocus=null;
 let progress={},daily={},latestDay=today(),listFilter='',listText='',listOrder='time',listTab='',lastBackup=null;
-const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.id,q.t,q.p,subjects[q.k[0]],label(q.k),...q.o,q.source,q.quote].join(' ').toLowerCase().replace(/\s/g,'')]));
+const indexByText=Object.fromEntries(questions.map(q=>[q.id,[q.id,q.t,q.p,subjects[q.k[0]],label(q.k),...(q.k[0]==='T'?['毛泽东思想和中国特色社会主义理论体系概论']:[]),...q.o,q.source,q.quote].join(' ').toLowerCase().replace(/\s/g,'')]));
 function rebuild(){
  progress={};daily={};latestDay=today();
  for(const [id,a,t] of db.history){
@@ -304,7 +304,7 @@ function solution(q,a){
  <div class="answer-text" aria-label="正确选项内容">${[...q.a].map(c=>`<div><b>${c}</b>${h(q.o[c.charCodeAt(0)-65])}</div>`).join('')}</div>
  <div class="why"><div class="explain-title">${ic('bulb',19)}答案解析</div>
  <p>${h(q.e)}</p><div class="sources"><button data-act="point" data-v="${h(q.p)}" title="查看同考点题目">${ic('layers',14)}${h(q.p)}</button><span>${h(q.r?q.r+' · ':'')}题号 ${h(q.id)}</span></div></div>
- <div class="source-text"><strong>对应资料原文</strong><blockquote>${h(q.quote).replaceAll('V̇A / Q̇','V̇<sub>A</sub> / Q̇')}</blockquote><small>${h(q.source)}</small></div></section>`
+ ${q.quote?`<div class="source-text"><strong>对应资料原文</strong><blockquote>${h(q.quote).replaceAll('V̇A / Q̇','V̇<sub>A</sub> / Q̇')}</blockquote><small>${h(q.source)}</small></div>`:''} </section>`
 }
 function questionCard(){
  const r=current(),id=activeId(),q=Q[id],a=r.results[id],multi=q.a.length>1;
@@ -518,7 +518,7 @@ function settings(goal=false){
  ${goal?'':`<div class="setting-row"><b>题目字号</b><div class="segments" id="fontSize">${['标准','大','特大'].map((t,i)=>btn('font',t,'',i===db.pref.font?'sel':'',i)).join('')}</div></div>
  <div class="setting-row"><div><b>本地学习记录</b><small>换设备、移动网页或清理浏览器前请导出备份。</small></div></div>
  <div class="backup">${btn('export',protectedLoad?'导出原始存档':'导出进度','export','outline')+btn('import','导入备份','import','outline')}</div>
- <details><summary>关于题库与数据</summary><p>六科共 ${ids.length} 题，覆盖 ${keys.length} 个章节与专题、${allPoints} 个考点。生化和病理生理学按第 10 版教材编排，其他四科按《知识点汇总》编排。药理学讲义尚未核实为第五版。</p><p>选好后点「提交答案」再判题，多选题须全部选对。每题解析下方附资料原文和出处。学习记录保存在当前浏览器。</p>${btn('clearAll','清空本地学习记录','','link red-text')}</details>`}`,goal?'narrow':'settings',btn('close','取消','','outline')+btn('saveSettings','保存设置','check','primary'));
+ <details><summary>关于题库与数据</summary><p>${subjectsKeys.length} 门课程共 ${ids.length} 题，覆盖 ${keys.length} 个章节与专题、${allPoints} 个考点。生化和病理生理学按第 10 版教材编排，其他医学科目按《知识点汇总》编排。毛概使用练习卷题目和独立撰写的解析。药理学讲义尚未核实为第五版。</p><p>选好后点「提交答案」再判题，多选题须全部选对。医学题解析下方附资料原文和出处。学习记录保存在当前浏览器。</p>${btn('clearAll','清空本地学习记录','','link red-text')}</details>`}`,goal?'narrow':'settings',btn('close','取消','','outline')+btn('saveSettings','保存设置','check','primary'));
  if(goal)$('targetCount').select()
 }
 function saveSettings(){
